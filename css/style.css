@@ -551,14 +551,14 @@ button.sv-demo:hover{background:#704900}
 }
 
 /* ---- Lente della mappa (js/lente.js) ---- */
-.btn-lente{display:inline-flex;align-items:center;gap:6px;flex:none;height:28px;padding:0 11px;border:0;border-radius:6px;background:var(--btn-bg);color:var(--btn-txt);
+.btn-lente,.btn-valori{display:inline-flex;align-items:center;gap:6px;flex:none;height:28px;padding:0 11px;border:0;border-radius:6px;background:var(--btn-bg);color:var(--btn-txt);
   font:inherit;font-size:13px;font-weight:600;cursor:pointer;box-shadow:var(--ombra-1);transition:background-color .15s}
-.btn-lente:hover{background:var(--btn-bg-h)}
-.btn-lente:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
-.btn-lente svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
-.btn-lente[aria-pressed="true"]{background:#3d2a30}
-.btn-lente[aria-pressed="true"]::after{content:"✓";font-size:12px}
-.btn-lente[hidden]{display:none}
+.btn-lente:hover,.btn-valori:hover{background:var(--btn-bg-h)}
+.btn-lente:focus-visible,.btn-valori:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.btn-lente svg,.btn-valori svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+.btn-lente[aria-pressed="true"],.btn-valori[aria-pressed="true"]{background:#3d2a30}
+.btn-lente[aria-pressed="true"]::after,.btn-valori[aria-pressed="true"]::after{content:"✓";font-size:12px}
+.btn-lente[hidden],.btn-valori[hidden]{display:none}
 .lx-tela{position:absolute;inset:0;z-index:450;pointer-events:none;transition:opacity .12s}
 .lx-maniglia{position:absolute;z-index:460;border-radius:50%;cursor:grab;touch-action:none;outline:none}
 .lx-maniglia.presa{cursor:grabbing}
@@ -639,3 +639,6 @@ body.lente-on .leaflet-foto-pane *{pointer-events:none!important}
 .lx-striscia{flex:none;padding:6px 12px;border-bottom:1px solid var(--line);background:#faf8f5}
 .lx-striscia[hidden]{display:none}
 .lx-striscia .lx-barra{padding:0}
+/* pulsante «Valori» (fiore dei valori del cluster sulla cella cliccata): petali pieni; nascosto a lente accesa */
+.btn-valori svg{fill:currentColor;stroke:none;opacity:.95}
+body.lente-on .btn-valori{display:none}

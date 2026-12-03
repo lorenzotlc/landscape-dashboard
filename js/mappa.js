@@ -291,6 +291,7 @@ VP.mappa = (() => {
       if (!hit) { hoverRect.remove(); VP.bus.emit("deseleziona"); }   // clic fuori dalle celle: tutti i cluster visibili
       else if (VP.stato.bloccato && hit.v === VP.stato.clusterCorrente) VP.bus.emit("sblocca");
       else VP.bus.emit("blocca", hit.v);
+      VP.lente?.clicValori(e, hit);   // pulsante «Valori»: fiore dei valori del cluster sulla cella cliccata
     });
   }
 

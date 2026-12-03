@@ -11,6 +11,8 @@
 //   Vista «Valori»: «fiore» con la media pesata dei cinque valori e corda rossa tra i due valori del conflitto più indicato.
 // - Pannello della survey: linguetta «Lente» (Parole / Valori), con la classe di portatori di interesse scelta.
 // - Gli altri pannelli mostrano il cluster prevalente sotto la lente.
+// - Fuori dalla lente, il pulsante «Valori» della mappa: con un clic su una cella si fissa il cluster e sulla cella compare
+//   il fiore dei valori di quel cluster (stesso disegno della vista Valori della lente, senza medie pesate).
 // Dati: il raster dei cluster già caricato dalla mappa e data/survey.json.
 VP.lente = (() => {
   const S = VP.stato;
@@ -41,9 +43,51 @@ VP.lente = (() => {
   function init() {
     const btn = document.getElementById("btn-lente");
     if (!btn) return;
-    if (!S.survey) { btn.hidden = true; return; }
+    if (!S.survey) { btn.hidden = true; const bv = document.getElementById("btn-valori"); if (bv) bv.hidden = true; return; }
     btn.onclick = () => (attiva ? esci() : entra());
-    VP.bus.on("classe", () => { if (attiva) aggiorna(); });
+    VP.bus.on("classe", () => { if (attiva) aggiorna(); else if (fioreFisso) disegnaPresto(); });
+    const bv = document.getElementById("btn-valori");
+    if (bv) bv.onclick = () => {
+      valoriOn = !valoriOn;
+      bv.setAttribute("aria-pressed", String(valoriOn));
+      bv.title = valoriOn ? VP.t("Nascondi il fiore dei valori") : VP.t("Clic su una cella della mappa per vedere il fiore dei valori del suo cluster");
+      if (!valoriOn) togliFiore(); else preparaMappa();
+    };
+    // il fiore segue il cluster fissato: se la selezione cambia o si sblocca, sparisce
+    VP.bus.on("blocco", b => { if (!b) togliFiore(); });
+    VP.bus.on("cluster", id => { if (fioreFisso && id !== fioreFisso.k) togliFiore(); });
+  }
+
+  // ---- fiore dei valori fuori dalla lente (pulsante «Valori») ------------------------------------------
+  let valoriOn = false, fioreFisso = null;
+  // chiamato da mappa.js dopo il clic su una cella (fuori dalla lente), quando la selezione è già stata aggiornata
+  function clicValori(e, hit) {
+    if (!valoriOn || attiva) return;
+    if (hit && S.bloccato && S.clusterCorrente === hit.v) { preparaMappa(); fioreFisso = { ll: e.latlng, k: hit.v }; cv.hidden = false; disegnaPresto(); }
+    else togliFiore();
+  }
+  function togliFiore() {
+    if (!fioreFisso) return;
+    fioreFisso = null;
+    if (!attiva && cv) { cv.hidden = true; ctx.clearRect(0, 0, cv.width, cv.height); }
+  }
+  function datiFiore(k) {
+    const D = S.survey, b = D.dati[String(k)]?.[VP.survey.classe()];
+    if (!b || b.n < D.n_minimo) return null;
+    const valori = D.valori.map((nome, i) => ({ nome, i, media: b.valori[i] }));
+    const conflitti = Object.entries(b.conflitti || {}).map(([c, n]) => [c, n / (b.risposte || b.n)]).sort((x, y) => y[1] - x[1]);
+    return { valori, conflitti };
+  }
+  function disegnaFioreFisso() {
+    const W = cont.clientWidth, H = cont.clientHeight, dpr = window.devicePixelRatio || 1;
+    if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    cv.style.width = W + "px"; cv.style.height = H + "px";
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+    if (!fioreFisso) return;
+    const P = map.latLngToContainerPoint(fioreFisso.ll), k = fioreFisso.k, d = datiFiore(k), piccola = W < 480;
+    // petali che partono a 16 px dal punto cliccato; corda del conflitto come nella lente, tra le basi dei due petali
+    if (d) fiore(P, 8, 4, piccola, d.valori, d.conflitti, { rc: 15, Lmax: piccola ? 48 : 66 });
+    else testo(VP.t("dati insufficienti per questa classe"), P.x, P.y, 12, -Math.PI / 2, 600, true);
   }
   // celle del raster dei cluster (già letto dalla mappa): 0 = fuori dai cluster
   async function carica() {
@@ -113,6 +157,7 @@ VP.lente = (() => {
     if (attiva) return;
     if (!(await carica())) return;
     preparaMappa();
+    togliFiore();
     prima = { cluster: S.clusterCorrente, bloccato: S.bloccato };
     if (st) { raggio = st.raggio ?? raggio; vista = st.vista ?? vista; modo = st.modo ?? modo; }
     if (st && st.r != null) centro = { r: st.r, c: st.c };
@@ -210,7 +255,7 @@ VP.lente = (() => {
 
   // ---- aggiornamento -----------------------------------------------------------------------------
   let rafM = 0, rafP = 0, tPrev = null;
-  function disegnaPresto() { if (attiva && !rafM) rafM = requestAnimationFrame(() => { rafM = 0; disegnaMappa(); }); }
+  function disegnaPresto() { if ((attiva || fioreFisso) && !rafM) rafM = requestAnimationFrame(() => { rafM = 0; disegnaMappa(); }); }
   // ricalcola; se la parola scelta non è più tra le parole dei paesaggi sotto la lente (lente spostata, raggio o classe
   // cambiati) la selezione si toglie da sola: la seconda corona si spegne e tornano tutte le parole
   function ricalcola() {
@@ -235,7 +280,8 @@ VP.lente = (() => {
   // ---- disegno sulla mappa -----------------------------------------------------------------------
   const pt = (r, c) => map.latLngToContainerPoint(VP.mappa.latLngDaCella(r, c));
   function disegnaMappa() {
-    if (!attiva || !ris) return;
+    if (!attiva) { if (fioreFisso) disegnaFioreFisso(); return; }
+    if (!ris) return;
     const W = cont.clientWidth, H = cont.clientHeight, dpr = window.devicePixelRatio || 1;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
     cv.style.width = W + "px"; cv.style.height = H + "px";
@@ -318,7 +364,8 @@ VP.lente = (() => {
   }
   function scegliParola(w) { filtro = filtro === w ? null : w; aggiorna(); }
   function sopraMappa(e) {
-    if (!attiva || !ris || maniglia.classList.contains("presa")) return;
+    if (!attiva) return;
+    if (!ris || maniglia.classList.contains("presa")) return;
     const p = e.containerPoint, z = vista === "parole" && parolaIn(p);
     cont.classList.toggle("lx-su-parola", !!z);
     if (z) { VP.tooltip.show(filtro === z.w ? VP.t("Clic per tornare a tutte le parole") : VP.t("Clic per vedere dove è nominata «{w}»", { w: esc(z.w) }), e.originalEvent.clientX, e.originalEvent.clientY); return; }
@@ -347,9 +394,9 @@ VP.lente = (() => {
     });
   }
   // «fiore della media»: un petalo per valore, lunghezza = media pesata (1–5); corda = conflitto più indicato
-  function fiore(P, pr, lw, piccola) {
-    const V = ris.valori; if (!V.length) return;
-    const n = V.length, base = pr + lw + 4, Lmax = Math.min(piccola ? 60 : 92, Math.max(40, pr * 1.6)), C = VP.survey.COLORI;
+  function fiore(P, pr, lw, piccola, V = ris.valori, conflitti = ris.conflitti, opz = {}) {
+    if (!V.length) return;
+    const n = V.length, base = pr + lw + 4, Lmax = opz.Lmax ?? Math.min(piccola ? 60 : 92, Math.max(40, pr * 1.6)), C = VP.survey.COLORI;
     const angolo = i => -Math.PI / 2 + i / n * Math.PI * 2, half = Math.PI / n * 0.55;
     V.forEach((v, i) => {
       const a = angolo(i), len = 8 + (v.media - 1) / 4 * Lmax;
@@ -362,10 +409,10 @@ VP.lente = (() => {
       const d = base + len + 10;
       testo(`${v.nome} ${num1(v.media)}`, P.x + Math.cos(a) * d, P.y + Math.sin(a) * d, piccola ? 11 : 12, a, 650);
     });
-    const top = ris.conflitti[0]; if (!top) return;
+    const top = conflitti[0]; if (!top) return;
     const [va, vb] = top[0].split("|"), ia = S.survey.valori.indexOf(va), ib = S.survey.valori.indexOf(vb);
     if (ia < 0 || ib < 0) return;
-    const rc = pr * 0.82, pa = [P.x + Math.cos(angolo(ia)) * rc, P.y + Math.sin(angolo(ia)) * rc], pb = [P.x + Math.cos(angolo(ib)) * rc, P.y + Math.sin(angolo(ib)) * rc];
+    const rc = opz.rc ?? pr * 0.82, pa = [P.x + Math.cos(angolo(ia)) * rc, P.y + Math.sin(angolo(ia)) * rc], pb = [P.x + Math.cos(angolo(ib)) * rc, P.y + Math.sin(angolo(ib)) * rc];
     ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineCap = "round"; ctx.lineWidth = 4 + 8 * top[1];
     ctx.beginPath(); ctx.moveTo(pa[0], pa[1]); ctx.quadraticCurveTo(P.x, P.y, pb[0], pb[1]); ctx.stroke();
     ctx.strokeStyle = ROSSO; ctx.lineWidth = 2 + 8 * top[1];
@@ -500,5 +547,5 @@ VP.lente = (() => {
   }
 
   const stato = () => attiva ? { r: centro.r, c: centro.c, raggio, vista, modo } : null;
-  return { init, entra, esci, spostaA, clicMappa, attiva: () => attiva, pannello, scheda, didascalia, stato };
+  return { init, entra, esci, spostaA, clicMappa, clicValori, attiva: () => attiva, pannello, scheda, didascalia, stato };
 })();
