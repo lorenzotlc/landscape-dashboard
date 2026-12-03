@@ -80,6 +80,7 @@ VP.testi = (() => {
   }
   function aggiornaScheda(id) {
     corrente = id;
+    if (VP.lente?.attiva()) return;   // con la lente la scheda mostra la composizione della porzione inquadrata (lente.js)
     const t = dati.get(id), body = document.getElementById("sch-body");
     const ha = !!(t && t.descrizione.length);
     document.getElementById("sch-toggle").hidden = !ha;

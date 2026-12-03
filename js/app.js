@@ -21,6 +21,7 @@
     await Promise.all([VP.testi.carica(), VP.foto.carica()]);
     VP.testi.init(); VP.boxplot.init(); VP.immagini.init(); VP.foto.init(); VP.survey.init();
     await VP.mappa.init();
+    VP.lente.init();
     VP.progetto.init();
     espansione();
   } catch (e) {
@@ -32,12 +33,13 @@
   }
 
   function aggiornaTestata() {
+    if (VP.lente.attiva()) { VP.lente.scheda(); return; }   // con la lente la scheda mostra la composizione della porzione inquadrata
     const id = S.clusterCorrente, c = S.clusters.get(id);
     // Titolo grande del cluster corrente (scheda sotto la testata)
     const nome = document.getElementById("sch-nome"), scheda = document.getElementById("scheda");
     const nuovo = c ? `${c.titolo || c.nome}` : VP.t("Esplora i cluster di paesaggio");
     if (nome.textContent !== nuovo) { scheda.classList.remove("cambio"); void scheda.offsetWidth; scheda.classList.add("cambio"); }
-    nome.textContent = nuovo; nome.title = nuovo;
+    nome.textContent = nuovo; nome.title = c ? `${VP.pad2(id)} · ${nuovo}` : nuovo;
     document.getElementById("sch-meta").textContent = c
       ? [`Cluster ${VP.pad2(id)}`, VP.t("{n} celle", { n: VP.lingua.num(c.n_celle) }),
          VP.mappa.areaCella() ? `${VP.lingua.num(c.n_celle * VP.mappa.areaCella() / 1e6, { maximumFractionDigits: 1 })} km²` : ""]
@@ -65,11 +67,12 @@
     if (era) VP.bus.emit("blocco", false);
   });
   VP.bus.on("sblocca", () => { S.bloccato = false; aggiornaTestata(); VP.bus.emit("blocco", false); });
-  // Esc: se c'è un pannello ingrandito (e nessuna finestra aperta sopra) torna ai 4 pannelli; altrimenti sblocca il cluster
+  // Esc: se c'è un pannello ingrandito (e nessuna finestra aperta sopra) torna ai 4 pannelli; poi esce dalla lente; altrimenti sblocca il cluster
   document.addEventListener("keydown", e => {
     if (e.key !== "Escape") return;
     const sopra = document.querySelector(".modale:not([hidden]), #lightbox:not([hidden]), .confronto:not([hidden])");
     if (!sopra && !document.body.classList.contains("vista-progetto") && document.querySelector(".grid[data-espanso]")) { VP.espandi(null); return; }
+    if (!sopra && VP.lente.attiva()) { VP.lente.esci(); return; }
     if (S.bloccato) VP.bus.emit("sblocca");
   });
 
@@ -105,4 +108,5 @@
   const salvato = VP.lingua.statoSalvato();
   if (salvato && salvato.cluster != null && S.clusters.has(salvato.cluster)) VP.bus.emit(salvato.bloccato ? "blocca" : "seleziona", salvato.cluster);
   if (salvato && salvato.espanso && window.matchMedia("(min-width:701px)").matches) VP.espandi(salvato.espanso);
+  if (salvato && salvato.lente) VP.lente.entra(salvato.lente);
 })();

@@ -2,6 +2,7 @@
 //   A "Valori e conflitti": pentagono dei 5 valori (dimensione = peso medio), archi = coppie di valori in conflitto,
 //     in basso i tre punteggi di riconoscibilità; il cerchio tratteggiato indica la media di tutti i rispondenti.
 //   B "Confronto": grafico a punti di riconoscibilità, valori e priorità di sviluppo per ogni classe di portatori di interesse.
+//   L "Lente": esiste solo con la lente della mappa attiva (vedi lente.js), che ne disegna il contenuto.
 // Si aggiorna con il cluster selezionato sulla mappa (nessun cluster = tutte le famiglie) e con la classe scelta nel menu.
 // Formato atteso (data/survey.json), SOLO dati aggregati:
 // { "demo", "n_minimo", "valori":[5], "direzioni":[5], "direzioni_estese":[5], "riconoscibilita":[3], "classi":[{"id","nome"}],
@@ -27,16 +28,23 @@ VP.survey = (() => {
       D.classi.map(c => `<option value="${c.id}">${c.nome}</option>`).join("");
     sel.title = D.dimensione || "";
     sel.onchange = () => { classe = sel.value; VP.bus.emit("classe", classe); disegna(); };
-    document.querySelectorAll("#sv-tabs button").forEach(b => b.onclick = () => {
-      vista = b.dataset.v;
-      document.querySelectorAll("#sv-tabs button").forEach(x => x.classList.toggle("on", x === b));
-      disegna();
-    });
+    document.querySelectorAll("#sv-tabs button").forEach(b => b.onclick = () => scegliVista(b.dataset.v));
     new ResizeObserver(disegna).observe(root);
     VP.bus.on("cluster", id => { cluster = id; disegna(); });
+    // la linguetta «Lente» compare (ed è scelta) solo con la lente attiva; all'uscita si torna a «Valori e conflitti»
+    VP.bus.on("lente", on => {
+      const t = document.querySelector('#sv-tabs button[data-v="l"]');
+      if (t) t.hidden = !on;
+      scegliVista(on ? "l" : (vista === "l" ? "a" : vista));
+    });
     disegna();
   }
   function scegliClasse(id) { classe = id; document.getElementById("sv-classe").value = id; VP.bus.emit("classe", classe); disegna(); }
+  function scegliVista(v) {
+    vista = v;
+    document.querySelectorAll("#sv-tabs button").forEach(x => { x.classList.toggle("on", x.dataset.v === v); x.setAttribute("aria-pressed", String(x.dataset.v === v)); });
+    disegna();
+  }
   function disegna() { cancelAnimationFrame(raf); raf = requestAnimationFrame(render); }
 
   // Avviso iniziale: finché i dati sono dimostrativi, il pannello si apre con una spiegazione e il grafo
@@ -48,7 +56,7 @@ VP.survey = (() => {
     root.innerHTML = `<div class="sv-avviso" role="note">
       <p class="sv-avviso-tit">${VP.t("Anteprima dimostrativa")}</p>
       <p>${VP.t("I dati di questo pannello sono <b>fittizi</b>: sono stati generati per simulazione e non derivano dalla survey, ancora in corso.")}</p>
-      <p>${VP.t("Servono solo a mostrare che cosa si immagina di poter restituire a partire dalle risposte raccolte: i valori attribuiti a ciascuna famiglia di paesaggio, i conflitti tra valori, le priorità di sviluppo, le parole ricorrenti e il confronto tra portatori di interesse.")}</p>
+      <p>${VP.t("Servono solo a mostrare che cosa si immagina di poter restituire a partire dalle risposte raccolte: i valori attribuiti a ciascun cluster di paesaggio, i conflitti tra valori, le priorità di sviluppo, le parole ricorrenti e il confronto tra portatori di interesse.")}</p>
       <p class="sv-avviso-nota">${VP.t("Non vanno letti né citati come risultati della ricerca. Lo stesso vale per la colorazione della mappa basata sulla survey.")}</p>
       <button type="button" class="sv-btn" id="sv-apri">${VP.t("Visualizza l'esempio")}</button>
     </div>`;
@@ -60,12 +68,14 @@ VP.survey = (() => {
     notip();
     if (D.demo && avviso) { mostraAvviso(); return; }
     document.querySelector(".p-graph")?.classList.remove("sv-in-avviso");
-    const cl = cluster ?? 0, s = blocco(cl, classe), t = blocco(cl, "tutti");
-    const dove = cluster == null ? VP.t("tutte le famiglie di paesaggio") : `cluster ${VP.pad2(cluster)}`;
-    root.innerHTML = `<div class="sv"><div class="sv-info"><span>${dove} · ${nomeClasse(classe)}${s ? ` · ${VP.t("{n} rispondenti", { n: s.n })}` : ""}</span>` +
+    const lente = vista === "l" && VP.lente?.attiva();
+    const cl = cluster ?? 0, s = lente ? null : blocco(cl, classe), t = blocco(cl, "tutti");
+    const dove = lente ? VP.t("sotto la lente") : cluster == null ? VP.t("tutti i cluster") : `cluster ${VP.pad2(cluster)}`;
+    root.innerHTML = `<div class="sv${lente ? " sv-lente" : ""}"><div class="sv-info"><span>${dove} · ${nomeClasse(classe)}${s ? ` · ${VP.t("{n} rispondenti", { n: s.n })}` : ""}</span>` +
       `${D.demo ? `<button type="button" class="sv-demo" id="sv-torna" title="${VP.t("Rileggi l'avviso sui dati dimostrativi")}">${VP.t("dati fittizi · avviso")}</button>` : ""}</div><div class="sv-corpo"></div></div>`;
     root.querySelector("#sv-torna")?.addEventListener("click", () => { avviso = true; disegna(); });
     const corpo = root.querySelector(".sv-corpo");
+    if (lente) { fermaSim(); VP.lente.pannello(corpo); return; }
     if (!t) { corpo.innerHTML = `<div class="empty">${VP.t("Nessun dato per questa selezione.")}</div>`; return; }
     if (vista === "a") {
       if (!valido(s)) { corpo.innerHTML = `<div class="empty">${VP.t("Dati insufficienti: meno di {n} rispondenti in questa classe.<br>Per tutelare l'anonimato non vengono mostrati.", { n: D.n_minimo })}</div>`; return; }
@@ -436,5 +446,5 @@ VP.survey = (() => {
     svg.selectAll(`.sv-dot[data-c="${id}"]`).filter(function () { return this.getAttribute("fill-opacity") !== "0"; })
       .attr("r", on ? 5 : 3.6).attr("fill", on ? "#1f2328" : "#9b9ea4").attr("fill-opacity", on ? .9 : .6);
   }
-  return { init, classe: () => classe, COLORI: COL };
+  return { init, classe: () => classe, COLORI: COL, ridisegna: disegna };
 })();

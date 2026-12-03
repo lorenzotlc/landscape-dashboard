@@ -123,7 +123,7 @@ VP.immagini = (() => {
     VP.panorama.mostra(null, null, "");
     didCorr = null; pulsanti(null);
     document.getElementById("synth").hidden = true;
-    document.getElementById("street-caption").textContent = SOTTOTITOLO;
+    didascalia(true);
     document.querySelectorAll("#exc figure").forEach((f, i) => {
       imposta(f.querySelector("img"), segnaposto(null, cfg.eccezioni[i], VP.t("Eccezione {n}", { n: i + 1 })));
       f.querySelector("figcaption").textContent = VP.t("Eccezione {n}", { n: i + 1 });
@@ -145,7 +145,7 @@ VP.immagini = (() => {
     const t = VP.testi.get(id);
     VP.panorama.mostra(sv, id, nome);
     didCorr = did; pulsanti(id);
-    document.getElementById("street-caption").textContent = sv ? SOTTOTITOLO : VP.t("segnaposto · {s}", { s: SOTTOTITOLO });
+    didascalia(!!sv);
     const synth = document.getElementById("synth");
     synth.hidden = !sy;
     if (sy) { imposta(document.getElementById("synth-img"), sy); document.getElementById("synth-img").dataset.caption = VP.t("Immagine sintetica centrale · {nome}", { nome }); }
@@ -158,5 +158,14 @@ VP.immagini = (() => {
       img.dataset.caption = VP.t("Eccezione {n} · {nome}", { n: i + 1, nome });
     });
   }
-  return { init, fotosferica: id => trova(id, VP.stato.config.immagini.fotosferica) };
+  // Didascalia dell'ipotesi visuale; con la lente attiva indica il cluster prevalente sotto la lente
+  let reale = true;
+  function didascalia(sv = reale) {
+    reale = sv;
+    const el = document.getElementById("street-caption");
+    el.textContent = VP.lente?.didascalia() || (sv ? SOTTOTITOLO : VP.t("segnaposto · {s}", { s: SOTTOTITOLO }));
+    el.title = el.textContent;
+  }
+
+  return { init, didascalia, fotosferica: id => trova(id, VP.stato.config.immagini.fotosferica) };
 })();

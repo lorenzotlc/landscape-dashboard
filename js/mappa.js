@@ -9,8 +9,9 @@ VP.mappa = (() => {
   function coloreCluster(v) {
     const c = VP.stato.clusters.get(v);
     if (!c) return null;
-    const base = coloreModo(v);
-    const cur = VP.stato.clusterCorrente, attenua = cur != null && cur !== v;
+    // con la lente attiva: colori dei cluster, nessuna attenuazione (la lente attenua da sé ciò che sta fuori)
+    const lente = VP.lente?.attiva(), base = lente ? c.colore : coloreModo(v);
+    const cur = VP.stato.clusterCorrente, attenua = !lente && cur != null && cur !== v;
     const k = base + attenua;
     if (!cacheColori.has(k)) cacheColori.set(k, attenua ? d3.interpolateRgb(base, "#ffffff")(0.68) : base);
     return cacheColori.get(k);
@@ -44,7 +45,9 @@ VP.mappa = (() => {
     return q.length ? d3.extent(q) : [0, 1];
   }
   const scalaScarto = t => d3.interpolatePRGn(0.5 + Math.max(-1, Math.min(1, t / SCARTO_MAX)) / 2);
+  const modoEff = () => VP.lente?.attiva() ? "cluster" : modo;   // la lente usa sempre i colori dei cluster
   function coloreModo(v) {
+    const modo = modoEff();
     if (modo === "cluster") return VP.stato.clusters.get(v).colore;
     const b = datoSurvey(v); if (!b) return INSUFF;
     if (modo === "dominante") return colVal()[d3.maxIndex(b.valori)];
@@ -54,7 +57,7 @@ VP.mappa = (() => {
     return INSUFF;
   }
   function annotazione(v) {
-    const c = VP.stato.clusters.get(v);
+    const c = VP.stato.clusters.get(v), modo = modoEff();
     if (modo === "cluster") return c.titolo || c.nome;
     const b = datoSurvey(v); if (!b) return VP.t("dati insufficienti");
     const D = VP.stato.survey;
@@ -91,6 +94,13 @@ VP.mappa = (() => {
     fromRaster = (x, y) => { const q = pr.inverse([x, y]); return L.latLng(q[1], q[0]); };
     metrico = true;
   }
+
+  // Posizione (riga, colonna) in frazioni di cella, e viceversa: servono alla lente
+  function cellaDaLatLng(latlng) {
+    const [x, y] = toRaster(latlng);
+    return { r: (georaster.ymax - y) / georaster.pixelHeight, c: (x - georaster.xmin) / georaster.pixelWidth };
+  }
+  const latLngDaCella = (r, c) => fromRaster(georaster.xmin + c * georaster.pixelWidth, georaster.ymax - r * georaster.pixelHeight);
 
   // Riga/colonna del raster sotto una coordinata
   function valoreA(latlng) {
@@ -156,7 +166,9 @@ VP.mappa = (() => {
   }
   function aggiornaLegenda() {
     if (!legendEl) return;
-    const D = VP.stato.survey, sv = modo !== "cluster";
+    const D = VP.stato.survey, modo = modoEff(), sv = modo !== "cluster", lente = !!VP.lente?.attiva();
+    const selM = legendEl.querySelector("#map-modo");
+    if (selM) { selM.disabled = lente; selM.title = lente ? VP.t("Con la lente la mappa mostra i colori dei cluster") : ""; }
     const selV = legendEl.querySelector("#map-valore");
     if (selV) selV.hidden = !(modo === "intensita" || modo === "scarto");
     const righe = legendEl.querySelector(".lg-righe");
@@ -167,9 +179,9 @@ VP.mappa = (() => {
       const testo = `${VP.pad2(c.id)} · ${annotazione(c.id)}`;
       d.innerHTML = `<i style="background:${coloreModo(c.id)}"></i><span>${testo}</span>`;
       d.title = sv ? `${VP.pad2(c.id)} · ${c.titolo || c.nome}\n${annotazione(c.id)}` : testo;
-      d.classList.toggle("on", c.id === VP.stato.clusterCorrente);
-      d.onmouseenter = () => { if (!VP.stato.bloccato) VP.bus.emit("seleziona", c.id); };
-      d.onclick = () => VP.bus.emit("blocca", c.id);
+      d.classList.toggle("on", !lente && c.id === VP.stato.clusterCorrente);
+      d.onmouseenter = () => { if (!VP.stato.bloccato && !VP.lente?.attiva()) VP.bus.emit("seleziona", c.id); };
+      d.onclick = () => { if (!VP.lente?.attiva()) VP.bus.emit("blocca", c.id); };
     }
     const key = legendEl.querySelector(".lg-key");
     if (!sv) { key.innerHTML = ""; key.hidden = true; return; }
@@ -263,7 +275,9 @@ VP.mappa = (() => {
     slider.value = opacita;
     slider.oninput = () => layer.setOpacity(+slider.value);
 
+    // con la lente attiva il passaggio del mouse e il clic non selezionano i cluster: il clic sposta la lente
     map.on("mousemove", e => {
+      if (VP.lente?.attiva()) return;
       const hit = valoreA(e.latlng);
       if (hit) { hoverRect.setLatLngs(verticiCella(hit.row, hit.col)); if (!map.hasLayer(hoverRect)) hoverRect.addTo(map); }
       else hoverRect.remove();
@@ -271,6 +285,7 @@ VP.mappa = (() => {
     });
     map.on("mouseout", () => hoverRect.remove());
     map.on("click", e => {
+      if (VP.lente?.attiva()) { VP.lente.clicMappa(e); return; }   // con la lente: clic su una parola = la sceglie, altrove = sposta la lente
       const hit = valoreA(e.latlng);
       if (hit) { hoverRect.setLatLngs(verticiCella(hit.row, hit.col)); if (!map.hasLayer(hoverRect)) hoverRect.addTo(map); }
       if (!hit) { hoverRect.remove(); VP.bus.emit("deseleziona"); }   // clic fuori dalle celle: tutti i cluster visibili
@@ -282,13 +297,19 @@ VP.mappa = (() => {
   // Ridisegna i colori (evidenziazione) quando cambia il cluster
   let pending = null;
   VP.bus.on("cluster", id => {
-    if (legendEl) legendEl.querySelectorAll(".lg-row").forEach(d => d.classList.toggle("on", +d.dataset.id === id));
+    if (legendEl) legendEl.querySelectorAll(".lg-row").forEach(d => d.classList.toggle("on", !VP.lente?.attiva() && +d.dataset.id === id));
     if (!layer) return;
     clearTimeout(pending);
     pending = setTimeout(() => layer.updateColors(vals => coloreCluster(vals[0])), 40);
   });
 
-  VP.bus.on("classe", () => { if (modo !== "cluster") ridisegna(); else aggiornaLegenda(); });
+  VP.bus.on("lente", () => {
+    if (hoverRect) hoverRect.remove();
+    if (legendEl) legendEl.querySelectorAll(".lg-row").forEach(d => d.classList.remove("on"));
+    ridisegna();
+  });
 
-  return { init, areaCella, valoreA };
+  VP.bus.on("classe", () => { if (modoEff() !== "cluster") ridisegna(); else aggiornaLegenda(); });
+
+  return { init, areaCella, valoreA, cellaDaLatLng, latLngDaCella, mappa: () => map, raster: () => georaster };
 })();
